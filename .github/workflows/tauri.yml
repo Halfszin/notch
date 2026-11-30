@@ -314,9 +314,10 @@ jobs:
           # cujos arquivos de workflow diferem dos do main, o que acontece quando chega um push novo no meio.
           for i in 1 2 3; do
             # O .exe sobe antes do versao.txt: quem vê a versão nova já encontra o .exe novo.
-            gh release upload rust-preview Orbi-rust.exe OrbiRustSetup.exe --clobber && gh release upload rust-preview versao.txt --clobber && exit 0
+            gh release upload rust-preview Orbi-rust.exe OrbiRustSetup.exe --clobber && gh release upload rust-preview versao.txt --clobber \
+              && gh release edit rust-preview --title "Orbi (Rust + Tauri)" --notes "Orbi em Rust com a tela em Tauri (WebView2). Baixe o OrbiRustSetup.exe e abra para instalar (ou abra direto o Orbi-rust.exe). O Orbi se atualiza sozinho a partir desta página." && exit 0
             gh release create rust-preview Orbi-rust.exe OrbiRustSetup.exe versao.txt --target main --prerelease --title "Orbi (Rust + Tauri)" \
-              --notes "Orbi em Rust com a tela em Tauri (WebView2). Baixe o OrbiRustSetup.exe ou abra o Orbi-rust.exe." && exit 0
+              --notes "Orbi em Rust com a tela em Tauri (WebView2). Baixe o OrbiRustSetup.exe e abra para instalar (ou abra direto o Orbi-rust.exe)." && exit 0
             sleep $((i * 10))
           done
           exit 1
