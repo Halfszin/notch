@@ -84,6 +84,14 @@ pub fn chat(notch: &Notch) {
         let prompt = crate::chat::prompt(&h.borrow(), &question);
         let past = h.borrow().clone();
         let key = crate::settings::api_key();
+        // Ferramentas do Orbi para o Claude Code: arquivo com o endereço do MCP no servidor local dos agentes.
+        let port = crate::agents::port();
+        let mcp = (port != 0).then(|| {
+            let file = crate::store::dir().join("chat-mcp.json");
+            let url = format!("http://127.0.0.1:{port}/{}/mcp", crate::settings::get().agent_token);
+            let cfg = serde_json::json!({ "mcpServers": { "orbi": { "type": "http", "url": url } } });
+            std::fs::write(&file, cfg.to_string()).ok().map(|_| file)
+        }).flatten();
         let q = question.clone();
         h.borrow_mut().push((true, question));
         n.set_chat_busy(true);
@@ -92,7 +100,7 @@ pub fn chat(notch: &Notch) {
         std::thread::spawn(move || {
             // Assinatura primeiro (Claude Code); sem ele, ou se ele falhar, a chave de API (se houver).
             let cli = match crate::chat::find() {
-                Some(exe) => crate::chat::ask(&exe, &prompt),
+                Some(exe) => crate::chat::ask(&exe, &prompt, mcp.as_deref()),
                 None => Err("Não achei o Claude Code neste PC. Instale e faça /login uma vez no terminal (comando \"claude\"), ou coloque uma chave de API nas configurações.".into()),
             };
             let answer = match (cli, key) {

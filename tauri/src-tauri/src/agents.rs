@@ -222,6 +222,15 @@ mod win {
         // Código secreto comparado sem atalho (tempo igual): um site ou outro programa não adivinha nem aprova nada.
         let ok = parts.len() == 2 && parts[0].len() == token.len() && parts[0].bytes().zip(token.bytes()).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0;
         if !ok { return reply(&mut conn, 403, ""); }
+        // Ferramentas do Orbi para o chat (MCP por HTTP). Sem corpo = o Claude Code pedindo um canal de eventos: não temos.
+        if parts[1] == "mcp" {
+            if body.is_empty() { return reply(&mut conn, 405, ""); }
+            let Ok(req) = serde_json::from_slice::<Value>(&body) else { return reply(&mut conn, 400, "") };
+            return match crate::tools::mcp(&req) {
+                Some(answer) => reply_typed(&mut conn, 200, "application/json", &answer.to_string()),
+                None => reply(&mut conn, 202, ""),
+            };
+        }
         let Ok(payload) = serde_json::from_slice::<Value>(&body) else { return reply(&mut conn, 400, "") };
         let evt = parts[1].to_string();
         let (tx, rx) = mpsc::channel();
@@ -271,7 +280,12 @@ mod win {
     }
 
     fn reply(conn: &mut TcpStream, status: u16, body: &str) -> std::io::Result<()> {
-        let head = format!("HTTP/1.1 {status} {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", if status == 200 { "OK" } else { "Erro" }, body.len());
+        reply_typed(conn, status, "text/plain; charset=utf-8", body)
+    }
+
+    fn reply_typed(conn: &mut TcpStream, status: u16, kind: &str, body: &str) -> std::io::Result<()> {
+        let why = match status { 200 => "OK", 202 => "Accepted", 405 => "Method Not Allowed", _ => "Erro" };
+        let head = format!("HTTP/1.1 {status} {why}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
         conn.write_all(head.as_bytes())?;
         conn.write_all(body.as_bytes())
     }

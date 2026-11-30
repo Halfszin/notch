@@ -16,6 +16,7 @@ mod spectrum;
 mod store;
 mod system;
 mod taskparse;
+mod tools;
 mod updater;
 mod weather;
 mod winapi;

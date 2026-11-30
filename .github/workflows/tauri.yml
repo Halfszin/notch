@@ -209,6 +209,14 @@ jobs:
           "agente_resposta=$(if (Test-Path "$env:TEMP\perm-resp.txt") { Get-Content "$env:TEMP\perm-resp.txt" -Raw } else { 'nenhuma' })" | Out-File ci\resultado.txt -Append
           Start-Sleep 1
           Shot "22-depois-de-permitir"
+          # Ferramentas do Orbi para o chat (MCP): o Claude Code chama assim. Cria uma tarefa e confere no tarefas.json.
+          '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | Set-Content "$env:TEMP\mcp1.json" -Encoding ascii
+          '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | Set-Content "$env:TEMP\mcp2.json" -Encoding ascii
+          '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"criar_tarefa","arguments":{"texto":"Tarefa criada pelo Claude as 23h"}}}' | Set-Content "$env:TEMP\mcp3.json" -Encoding ascii
+          "mcp_initialize=$(curl.exe -s -H 'Content-Type: application/json' --data-binary "@$env:TEMP\mcp1.json" "$base/mcp")" | Out-File ci\resultado.txt -Append
+          "mcp_ferramentas=$((curl.exe -s -H 'Content-Type: application/json' --data-binary "@$env:TEMP\mcp2.json" "$base/mcp" | ConvertFrom-Json).result.tools.name -join ',')" | Out-File ci\resultado.txt -Append
+          "mcp_criar_tarefa=$(curl.exe -s -H 'Content-Type: application/json' --data-binary "@$env:TEMP\mcp3.json" "$base/mcp")" | Out-File ci\resultado.txt -Append
+          "mcp_tarefa_no_arquivo=$(Select-String -Path "$env:APPDATA\Orbi\tarefas.json" -Pattern 'Tarefa criada pelo Claude' -Quiet)" | Out-File ci\resultado.txt -Append
           # Modo jogo: botão no topo do notch; fechado vira um risquinho e só abre com 2 s de mouse em cima.
           [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($w / 2)), 10
           Start-Sleep 2
@@ -283,6 +291,7 @@ jobs:
           if (Test-Path ci\erro.log) { Get-Content ci\erro.log; exit 1 }
           if (Select-String -Path ci\resultado.txt -Pattern '^(com|sem)_album=0$' -Quiet) { Write-Error "não achou a letra no LRCLIB"; exit 1 }
           if (-not (Select-String -Path ci\resultado.txt -Pattern 'agente_resposta=.*"behavior":"allow"' -Quiet)) { Write-Error "o Permitir do notch não voltou para o Claude Code"; exit 1 }
+          if (-not (Select-String -Path ci\resultado.txt -Pattern 'mcp_tarefa_no_arquivo=True' -Quiet)) { Write-Error "a ferramenta criar_tarefa do chat não criou a tarefa"; exit 1 }
 
       - name: Instalador
         timeout-minutes: 10

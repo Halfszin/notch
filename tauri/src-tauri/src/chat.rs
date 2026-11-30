@@ -1,5 +1,6 @@
 // Chat pela sua assinatura do Claude (Pro/Max), sem chave de API: usa o Claude Code instalado no PC
-// ("claude -p"), já logado na sua conta, como no Orbi em C# (e no coucou). Só libera a busca na web.
+// ("claude -p"), já logado na sua conta, como no Orbi em C# (e no coucou). Libera a busca na web e as
+// ferramentas do Orbi (tools.rs). Sem Claude Code, usa a API com a sua chave e as mesmas ferramentas.
 
 /// Conversa anterior + pergunta nova num texto só (o "claude -p" recebe um pedido por vez).
 pub fn prompt(history: &[(bool, String)], question: &str) -> String {
@@ -32,12 +33,19 @@ pub fn parse_answer(stdout: &str) -> Result<String, String> {
     if error || result.is_empty() { Err(if result.is_empty() { "O Claude Code não respondeu.".into() } else { result }) } else { Ok(result) }
 }
 
-/// Corpo do pedido para a API do Claude (Messages): conversa inteira, respostas curtas.
-pub fn api_body(history: &[(bool, String)], question: &str) -> serde_json::Value {
+/// Conversa para a API: as mensagens anteriores (só o texto) e a pergunta nova.
+pub fn api_messages(history: &[(bool, String)], question: &str) -> Vec<serde_json::Value> {
     let mut messages: Vec<serde_json::Value> = history.iter()
         .map(|(user, text)| serde_json::json!({ "role": if *user { "user" } else { "assistant" }, "content": text }))
         .collect();
     messages.push(serde_json::json!({ "role": "user", "content": question }));
+    messages
+}
+
+/// Corpo do pedido para a API do Claude (Messages): respostas curtas, ferramentas do Orbi e busca na web.
+pub fn api_body(messages: &[serde_json::Value]) -> serde_json::Value {
+    let mut tools = crate::tools::api_list();
+    tools.push(serde_json::json!({ "type": "web_search_20260209", "name": "web_search", "max_uses": 5 }));
     serde_json::json!({
         "model": "claude-opus-5-5",
         "max_tokens": 16000,
@@ -46,6 +54,7 @@ pub fn api_body(history: &[(bool, String)], question: &str) -> serde_json::Value
         "output_config": { "effort": "low" },
         // Se o filtro de segurança recusar, a API tenta de novo num modelo de reserva na mesma chamada.
         "fallbacks": "default",
+        "tools": tools,
         "messages": messages,
     })
 }
@@ -63,7 +72,10 @@ pub fn api_answer(json: &serde_json::Value) -> Result<String, String> {
 }
 
 pub const SYSTEM: &str = "Você é o assistente do Orbi, um notch no topo da tela do Windows. Responda em português do Brasil, \
-    curto e direto (a resposta aparece numa área pequena), sem markdown pesado.";
+    curto e direto (a resposta aparece numa área pequena), sem markdown pesado. \
+    Você tem as ferramentas do Orbi: tarefas (com lembrete pela hora no texto), notas, timer de foco, música, volume, \
+    estado do PC, textos copiados e abrir sites e atalhos. Use quando a pessoa pedir algo que elas fazem, \
+    e depois diga em uma frase o que fez. Para data e hora atuais, use estado_do_pc.";
 
 #[cfg(windows)]
 pub use win::{ask, ask_api, find};
@@ -78,13 +90,41 @@ mod win {
     use super::SYSTEM;
 
     /// Pergunta pela API do Claude com a sua chave (quando não há Claude Code ou ele não respondeu).
+    /// Repete enquanto o Claude pede ferramentas do Orbi (tool_use) ou a busca na web pausa (pause_turn).
     pub fn ask_api(key: &str, history: &[(bool, String)], question: &str) -> Result<String, String> {
+        let mut messages = super::api_messages(history, question);
+        for _ in 0..8 {
+            let json = post(key, &super::api_body(&messages))?;
+            let content = json.get("content").cloned().unwrap_or(serde_json::json!([]));
+            match json.get("stop_reason").and_then(|r| r.as_str()) {
+                Some("tool_use") => {
+                    let results: Vec<serde_json::Value> = content.as_array().into_iter().flatten()
+                        .filter(|b| b["type"] == "tool_use")
+                        .map(|b| {
+                            let (text, is_error) = match crate::tools::call_anywhere(b["name"].as_str().unwrap_or(""), &b["input"]) {
+                                Ok(t) => (t, false),
+                                Err(e) => (e, true),
+                            };
+                            serde_json::json!({ "type": "tool_result", "tool_use_id": b["id"], "content": text, "is_error": is_error })
+                        }).collect();
+                    messages.push(serde_json::json!({ "role": "assistant", "content": content }));
+                    messages.push(serde_json::json!({ "role": "user", "content": results }));
+                }
+                // A busca na web parou no meio: manda de volta como veio e o servidor continua.
+                Some("pause_turn") => messages.push(serde_json::json!({ "role": "assistant", "content": content })),
+                _ => return super::api_answer(&json),
+            }
+        }
+        Err("O Claude usou ferramentas demais nesta pergunta.".into())
+    }
+
+    fn post(key: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
         let res = crate::lyrics::http().post("https://api.anthropic.com/v1/messages")
             .header("x-api-key", key)
             .header("anthropic-version", "2026-10-21")
             .header("anthropic-beta", "server-side-fallback-2026-07-01")
             .header("content-type", "application/json")
-            .send(super::api_body(history, question).to_string());
+            .send(body.to_string());
         let mut res = match res {
             Ok(r) => r,
             Err(ureq::Error::StatusCode(401)) => return Err("A chave de API foi recusada. Confira nas configurações.".into()),
@@ -93,8 +133,7 @@ mod win {
             Err(e) => return Err(format!("Não deu para falar com a API: {e}")),
         };
         let body = res.body_mut().read_to_string().map_err(|e| e.to_string())?;
-        let json: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-        super::api_answer(&json)
+        serde_json::from_str(&body).map_err(|e| e.to_string())
     }
 
     /// Claude Code instalado: instalador oficial (.local\bin) e npm primeiro (o PATH deste processo é o de quando o
@@ -108,20 +147,25 @@ mod win {
     }
 
     /// Pergunta ao Claude Code. A pergunta vai pela entrada padrão, nunca na linha de comando.
-    pub fn ask(exe: &std::path::Path, prompt: &str) -> Result<String, String> {
+    /// `mcp`: arquivo com o servidor MCP do Orbi (as ferramentas); None = só a busca na web.
+    pub fn ask(exe: &std::path::Path, prompt: &str, mcp: Option<&std::path::Path>) -> Result<String, String> {
         // "--setting-sources ''": não carrega suas configurações, então os hooks do Orbi não disparam para o próprio chat.
-        let args = ["-p", "--output-format", "json", "--system-prompt", SYSTEM, "--tools", "WebSearch,WebFetch",
-            "--allowedTools", "WebSearch,WebFetch", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"];
+        let mut args: Vec<String> = ["-p", "--output-format", "json", "--system-prompt", SYSTEM, "--tools", "WebSearch,WebFetch",
+            "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"].map(String::from).to_vec();
+        match mcp {
+            Some(file) => args.extend(["--mcp-config".into(), file.display().to_string(), "--allowedTools".into(), "WebSearch,WebFetch,mcp__orbi".into()]),
+            None => args.extend(["--allowedTools".into(), "WebSearch,WebFetch".into()]),
+        }
         let mut cmd = if exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")) {
             // O claude.cmd (instalação pelo npm) só roda pelo cmd.
             let mut c = Command::new(std::env::var_os("ComSpec").unwrap_or("cmd.exe".into()));
-            let quoted: Vec<String> = std::iter::once(exe.display().to_string()).chain(args.iter().map(|a| a.to_string()))
+            let quoted: Vec<String> = std::iter::once(exe.display().to_string()).chain(args.iter().cloned())
                 .map(|a| format!("\"{}\"", a.replace('"', "\\\""))).collect();
             c.raw_arg(format!("/d /s /c \"{}\"", quoted.join(" ")));
             c
         } else {
             let mut c = Command::new(exe);
-            c.args(args);
+            c.args(&args);
             c
         };
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -158,7 +202,8 @@ mod tests {
 
     #[test]
     fn pedido_e_resposta_da_api() {
-        let body = api_body(&[(true, "oi".into()), (false, "olá".into())], "tudo bem?");
+        let body = api_body(&api_messages(&[(true, "oi".into()), (false, "olá".into())], "tudo bem?"));
+        assert!(body["tools"].as_array().unwrap().iter().any(|t| t["type"] == "web_search_20260209"));
         assert_eq!(body["model"], "claude-opus-5-5");
         assert_eq!(body["messages"].as_array().unwrap().len(), 3);
         assert_eq!(body["messages"][1]["role"], "assistant");
