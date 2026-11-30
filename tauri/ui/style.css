@@ -137,16 +137,15 @@ input.line:focus { border-color: #FFFFFF55; }
 
 /* 0: música */
 #p0 { gap: 16px; }
-.avatar { position: relative; width: 140px; flex: none; }
-body.compact .avatar { width: 96px; }
-.mini-avatar { position: relative; width: 80px; height: 60px; flex: none; }
+#intro { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; opacity: 0; transition: opacity 90ms; pointer-events: none; }
+body.intro #intro { opacity: 1; transition: opacity 220ms 150ms; }
+#intro .avatar { position: relative; width: 76px; height: 76px; flex: none; }
+#intro-text { font-size: 17px; font-weight: 700; white-space: nowrap; }
 #tasks-empty { flex: 1; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--gray); font-size: 13px; }
 body.no-tasks #tasks-empty { display: flex; }
 body.no-tasks #task-list { display: none; }
-#player { width: 360px; display: flex; flex-direction: column; justify-content: center; gap: 10px; flex: none; }
-body.compact #player { width: 340px; }
-body.with-lyrics #player { width: 260px; }
-body.with-lyrics #avatar { display: none; }
+#player { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+body.with-lyrics #player { flex: none; width: 260px; }
 .song-row { display: flex; gap: 12px; align-items: center; }
 #cover { width: 64px; height: 64px; border-radius: 12px; overflow: hidden; background: #222226; display: flex; align-items: center; justify-content: center; flex: none; }
 #cover img { width: 100%; height: 100%; object-fit: cover; display: none; }
@@ -307,7 +306,7 @@ body:not(.perm):not(.no-agents) #agent-list { display: flex; }
 
 /* bolinhas e setas */
 #dots { height: 14px; flex: none; display: flex; justify-content: center; align-items: center; gap: 6px; }
-body.chat #dots { visibility: hidden; }
+body.chat #dots { display: none; } /* o chat ganha a altura das bolinhas */
 #dots i { display: block; width: 6px; height: 6px; border-radius: 3px; background: #FFFFFF55; cursor: pointer; transition: width 200ms; }
 #dots i.on { width: 18px; background: #fff; }
 .arrow { position: absolute; top: calc(50% - 14px); width: 28px; height: 28px; border-radius: 14px; background: #FFFFFF18; display: none; }

@@ -48,27 +48,26 @@ function draw() {
   const showTemp = !S.has_battery && S.temp >= 0;
   const ringColor = !S.has_battery ? GRAY : S.charging || S.battery > 0.5 ? GREEN : S.battery > 0.2 ? YELLOW : RED;
   const tempColor = S.temp < 60 ? GREEN : S.temp < 80 ? YELLOW : RED;
+  const showIntro = intro && !open;
   const b = document.body.classList;
   const flags = {
-    e0: !side, e1: S.edge === 1, e2: S.edge === 2, open, toasting: !!S.toasting, "hide-closed": open || S.toasting || S.game_mode,
+    e0: !side, e1: S.edge === 1, e2: S.edge === 2, open, toasting: !!S.toasting, "hide-closed": open || S.toasting || S.game_mode || showIntro, intro: showIntro,
     playing: !!S.playing, compact: !!S.compact, chat, game: !!S.game_mode, focusing: !!S.focus_running,
     "has-cover": !!S.has_cover, "has-lyrics": !!S.has_lyrics, "lyrics-on": !!S.lyrics_on, "with-lyrics": !!withLyrics,
     adding: !!S.adding && page === 1, "no-tasks": !(S.tasks || []).length, "sc-adding": !!S.sc_adding, perm: !!S.perm_visible, "no-agents": !(S.agent_rows || []).length,
   };
-  // Abriu o notch: o personagem dá um pulinho de "oi".
-  if (open && !b.contains("open")) setTimeout(() => hero.react("hop"), 250);
   for (const k in flags) b.toggle(k, !!flags[k]);
 
   // ---- pílula: tamanho, cantos, batida e fundo ----
   const openW = S.compact ? 544 : 620, openH = S.compact ? 232 : 262;
   const closedW = side ? (S.game_mode ? 6 : 34) : S.game_mode ? 70 : 120;
   const closedH = S.game_mode ? (side ? 70 : 6) : !side ? 30 : S.playing ? 116 : 92;
-  const w = open ? openW : S.toasting ? 360 : closedW, h = open ? openH : S.toasting ? 36 : closedH;
+  const w = open ? openW : showIntro ? 300 : S.toasting ? 360 : closedW, h = open ? openH : showIntro ? 116 : S.toasting ? 36 : closedH;
   const pill = $("pill");
-  pill.classList.toggle("grow", open || !!S.toasting);
+  pill.classList.toggle("grow", open || showIntro || !!S.toasting);
   pill.style.width = w + "px";
   pill.style.height = h + "px";
-  const r = open ? 30 : S.game_mode && !S.toasting ? 3 : side ? 16 : 28;
+  const r = open || showIntro ? 30 : S.game_mode && !S.toasting ? 3 : side ? 16 : 28;
   pill.style.borderRadius = S.edge === 1 ? `0 ${r}px ${r}px 0` : S.edge === 2 ? `${r}px 0 0 ${r}px` : `0 0 ${r}px ${r}px`;
   const beat = open || S.game_mode ? 1 : 1 + 0.04 * (S.level || 0) + 0.05 * (S.pulse || 0);
   pill.style.setProperty("--beat", beat.toFixed(3));
@@ -197,7 +196,6 @@ function drawAgents() {
   text($("perm-project"), (S.perm_project || "") + (S.perm_count > 1 ? `  ·  +${S.perm_count - 1}` : ""));
   text($("perm-code"), S.perm_code);
   const e = $("agents-empty");
-  agentsAvatar.mood = S.agents_connected ? "idle" : "sleepy";
   text(e.querySelector("b"), S.agents_connected ? "Nenhuma sessão do Claude Code agora" : "Claude Code não está conectado");
   text(e.querySelector("span"), S.agents_connected ? "Abra o Claude Code: as sessões, o que ele está fazendo e os pedidos de permissão aparecem aqui." : "Conecte em Configurações → Agentes.");
   html($("agent-list"), (S.agent_rows || []).map((a) =>
@@ -220,11 +218,16 @@ function drawChat() {
   $("chat-send").classList.toggle("can", input.value !== "" && !S.chat_busy);
 }
 
-// Personagem: segue o mouse e dança com a música no player; feliz sem tarefas; dorme sem o Claude Code.
-const isOpen = () => document.body.classList.contains("open");
-const hero = addAvatar($("avatar"), {}, () => ({ lookX: S.look_x ?? 0, lookY: S.look_y ?? 0, playing: S.playing, level: S.level, pulse: S.pulse }), isOpen);
-addAvatar($("tasks-avatar"), { mood: "happy" }, () => ({ lookX: S.look_x ?? 0, lookY: S.look_y ?? 0 }), isOpen);
-const agentsAvatar = addAvatar($("agents-avatar"), {}, () => ({}), isOpen);
+// Saudação ao abrir o Orbi: o notch se abre 2,5 s com o personagem e fecha. Só aí ele aparece.
+let intro = false;
+const introAvatar = addAvatar($("intro-avatar"), { mood: "happy" }, () => ({}), () => document.body.classList.contains("intro"));
+function startIntro() {
+  const h = new Date().getHours();
+  $("intro-text").textContent = h >= 5 && h < 12 ? "Bom dia!" : h >= 12 && h < 18 ? "Boa tarde!" : "Boa noite!";
+  intro = true; render();
+  setTimeout(() => introAvatar.react("hop"), 450);
+  setTimeout(() => { intro = false; render(); }, 2500);
+}
 
 // ---------- ações ----------
 const pill = $("pill");
@@ -323,7 +326,7 @@ pill.addEventListener("wheel", (e) => {
 // Segurar e arrastar o fundo do notch: ele corre pela borda e pula para a borda mais perto.
 let dragging = false, moveQueued = false;
 pill.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || e.target.closest("button, input, textarea, [data-task], [data-clip], [data-sc], [data-pos], [data-lyr], #volume, .msg, .avatar, .mini-avatar")) return;
+  if (e.button !== 0 || e.target.closest("button, input, textarea, [data-task], [data-clip], [data-sc], [data-pos], [data-lyr], #volume, .msg")) return;
   dragging = true; pill.setPointerCapture(e.pointerId); call("drag_start");
 });
 pill.addEventListener("pointermove", () => {
@@ -348,5 +351,5 @@ listen("ui", ({ payload: { k, v } }) => {
   render();
 }).then(() => invoke("ui_state")).then((all) => {
   for (const k in all) if (k.startsWith("notch.") && !(k.slice(6) in S)) S[k.slice(6)] = all[k];
-  render();
+  startIntro();
 });
