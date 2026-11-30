@@ -1,0 +1,15 @@
+     0 ms  abriu
+     0 ms  instância única
+   398 ms  setup do tauri
+   400 ms  notch.init();
+   454 ms  tela pediu o estado
+   731 ms  system::setup(&notch);
+   731 ms  media::start(&notch);
+   732 ms  pages::setup(&notch);
+   734 ms  features::setup(&notch);
+   737 ms  settings::setup(&notch);
+  1040 ms  agents::setup
+  1041 ms  settings::upgrade_agents();
+  1041 ms  settings::refresh_agents(&notch);
+  1041 ms  features::chat(&notch);
+  1041 ms  features::weather(&notch);
